@@ -4,6 +4,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from ..library import accessory_names, filter_exercises, summarize_exercise
 from ..speediance.client import NotFound
+from ..speediance.parsing import speediance_rm
 from ._common import AmbiguousExercise, library_items, resolve_group
 
 MAX_HISTORY = 500
@@ -97,6 +98,7 @@ def get_exercise_history(app, exercise: str = "", groupId: int = 0, limit: int =
     Give the name as the user says it, or a groupId. If several exercises match, nothing is fetched and
     the reply is {needsPick:true, matches:[...]} — ask which one.
 
+    Optional speediance1RM comes from Speediance.
     IMPORTANT — these are WEEKS, not sessions. Speediance only serves this movement's history bucketed
     by week: each entry covers a Sunday-to-Saturday week (`weekStarting`), so `volume` is that WHOLE
     week's volume and may combine several sessions. `topWeight` is a real heaviest set and is safe to
@@ -115,6 +117,7 @@ def get_exercise_history(app, exercise: str = "", groupId: int = 0, limit: int =
                  "weekVolume": row.get("totalCapacity")}
         if row.get("minWeight") not in (None, row.get("maxWeight")):
             entry["minWeight"] = row.get("minWeight")
+        entry.update(speediance_rm(row))
         weeks.append(entry)
     head = {"exercise": {"groupId": item["groupId"], "name": item["name"],
                          "muscle": (item["muscles"] or [None])[0], "equipment": item["equipment"],

@@ -21,6 +21,7 @@ from tests import fixtures as fx
 from tests.helpers import CREDS, FakeSpeediance, api_error, make_app
 
 EXPECTED_TOOLS = {
+    "get_recovery", "get_readiness_trend", "get_body_metrics",
     "check_connection", "get_calendar", "get_session_detail", "get_exercise_history", "get_athlete_snapshot",
     "get_strength_profile", "list_exercises", "mark_exercise", "list_my_workouts", "get_workout",
     "create_workout", "update_workout", "update_workout_rests", "delete_workout", "schedule_workout", "suggest_load",
@@ -32,7 +33,7 @@ EXPECTED_TOOLS = {
 
 
 class TestServer(unittest.TestCase):
-    def test_exactly_the_33_tools_with_descriptions(self):
+    def test_exactly_the_36_tools_with_descriptions(self):
         app, _ = make_app(self)
         tools = asyncio.run(build_server(app).list_tools())
         self.assertEqual({t.name for t in tools}, EXPECTED_TOOLS)

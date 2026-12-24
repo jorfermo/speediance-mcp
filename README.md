@@ -1,5 +1,9 @@
 # speediance-mcp
 
+This fork integrates work from labatt/speediance-mcp PRs #1 (including #8), #2, #4, #5, #9 and #16, and reads per-set modes based on #7. It keeps custom load conversion changes from #7 and #10 out of the write path.
+
+Native speediance1RM values, where available, come from session details, exercise history or templates. Stored weights may be placeholders. A calculated load is not a prediction of the next workout. For rest-only edits use update_workout_rests with preview first.
+
 A free, open-source [MCP](https://modelcontextprotocol.io) server that lets Claude read and manage your
 **Speediance Gym Monster** training: your session history, per-set logs, exercise progress, rowing stats,
 heart rate, custom workouts and schedule — plus off-machine training and a coaching memory of your goals,
@@ -75,9 +79,25 @@ real training:
 - `get_muscle_balance` includes it, and reports `offMachineDays` / `offMachineSets` separately — it's
   training, but not a session the machine recorded.
 - `get_session_detail` on a manual session serves those exercises and says where they came from.
+- Personal bests in `get_session_detail` are Speediance's own flags (`personalBests`: weight / volume / 1RM), not ones this server computes. Off-machine exercises never carry them.
 - Movements resolve to the library by name, which is what makes them attributable to muscles. One that
   Speediance doesn't stock is still logged and reported as unmatched rather than refused.
 - Single-arm sets keep their side and aren't counted as both; bodyweight work is recorded, not rejected.
+
+## Recovery and health
+
+> *"Am I recovered enough for legs today?"*
+
+`get_recovery` reads what the Speediance app's Health tab shows: its physical-condition model (fitness,
+fatigue and their ratio, the acute:chronic workload ratio), last night's sleep with deep/core/REM/awake
+against the app's healthy ranges, the Wellness Monitor (HRV, resting heart rate, blood oxygen, respiratory
+rate and skin temperature, each against **your own** baseline band), and how fatigued each muscle is from
+recent training. `get_athlete_snapshot` carries the same readout, so planning sees it without an extra call,
+and `get_readiness_trend` gives the day-by-day view.
+
+Most of this is your phone's health data (Apple Health or Health Connect) relayed through Speediance, so it
+needs a watch or ring syncing sleep and HRV to the phone, and health sharing turned on in the Speediance app.
+Without one, those sections come back empty and `feeds` says so.
 
 ## Install
 
@@ -135,6 +155,11 @@ aren't documented by Speediance), and a future Speediance update could change th
 
 Use `--region EU` if your account is on Speediance's EU servers, and `--device-type 2` for a Gym Pal.
 Login also downloads the exercise library (about 30 seconds, once a day at most).
+
+Exercise and workout names come back in your system locale's language when Speediance carries it
+(English, German, French, Spanish, Italian or Korean), and in English otherwise. Pick one explicitly
+with `--language de` at login, or set `SPEEDIANCE_LANGUAGE`. Without any language the Speediance API
+answers in Chinese, which is why this is always sent.
 
 `speediance-mcp status` shows who you're signed in as; `speediance-mcp logout` signs out and deletes the
 stored credentials.
@@ -300,11 +325,14 @@ data dir; `create_workout` and `update_workout` flag any avoided exercise they w
 |---|---|
 | `check_connection` | Verify the Speediance login is live |
 | `get_calendar` | A month's scheduled and completed sessions |
-| `get_session_detail` | One session's per-exercise log — sets, reps, weights; rowing pace/power; guided-cardio intervals |
+| `get_session_detail` | One session's per-exercise log — sets, reps, weights; rowing pace/power; guided-cardio intervals; Speediance's own personal-best flags (weight / volume / 1RM) per exercise |
 | `get_heart_rate` | A watch-paired session's heart-rate curve and summary |
 | `get_training_stats` | Totals between two dates |
-| `get_athlete_snapshot` | Profile, coaching memory and recent sessions in one call |
-| `get_strength_profile` | Estimated 1RM per recently trained movement |
+| `get_athlete_snapshot` | Profile, coaching memory, recent sessions and today's recovery in one call |
+| `get_recovery` | Today's readiness: training status and load ratio, last night's sleep and stages, HRV / resting HR / SpO2 / respiratory rate / skin temperature against your own baseline, and per-muscle fatigue |
+| `get_readiness_trend` | Training status and sleep day by day, up to 14 days |
+| `get_body_metrics` | Latest weight, body fat, BMI, lean mass and FFMI, plus cardio fitness, strength score and body age |
+| `get_strength_profile` | Best Epley estimate (estimated1RM) plus separate machine estimates and PRs (speedianceHistory, newest first) |
 | `get_muscle_balance` | Which muscles the recent work loaded, push:pull and upper:lower, and what's been missed |
 | `compare_sessions` | A session versus the previous one, per movement |
 | `suggest_load` | A working weight for a rep target, with its reasoning |
@@ -314,7 +342,7 @@ data dir; `create_workout` and `update_workout` flag any avoided exercise they w
 | `list_accessories` | Speediance's accessories, flagged with what you own |
 | `get_exercise_history` | One movement's week-by-week trend, oldest to newest (Speediance buckets this by week, not by session) |
 | `list_my_workouts` | Your saved custom workouts |
-| `get_workout` | One workout's full prescription |
+| `get_workout` | Stored template weights and per-set modes where available. Optional percent_1rm (e.g. 65) returns hypotheticalLoad from speediance1RM without inferring the active percentage. |
 | `create_workout` | Create a workout (verified by reading it back) |
 | `update_workout` | Edit a workout in place |
 | `update_workout_rests` | Preview rest between exercises. Pass `template_id`, `seconds` (0–600) and `preview=false` to save. The final exercise and rests within each exercise stay unchanged. |
@@ -341,7 +369,7 @@ The tool refuses ambiguous legacy kg loads before writing. After saving, check `
 `get_session_detail`, `get_exercise_history`, `get_athlete_snapshot`, `get_strength_profile`, `list_exercises`,
 `mark_exercise`, `list_my_workouts`, `get_workout`, `create_workout`, `update_workout`, `delete_workout`,
 `schedule_workout`, `suggest_load`, `get_preferences`, `set_preferences`, `remember_fact` and `forget_fact`.
-The other 14 are new: `update_workout_rests`, `get_heart_rate`, `get_training_stats`, `compare_sessions`, `get_exercise`,
+The other 17 are new: `get_recovery`, `get_readiness_trend`, `get_body_metrics`, `update_workout_rests`, `get_heart_rate`, `get_training_stats`, `compare_sessions`, `get_exercise`,
 `list_accessories`, `unschedule_workout`, `browse_programs`, `list_facts`, `import_facts`,
 `get_muscle_balance`, `log_off_machine_workout`, `get_off_machine_log` and `delete_off_machine_day`.
 `set_preferences`,

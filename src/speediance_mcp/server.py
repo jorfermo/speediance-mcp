@@ -10,7 +10,7 @@ import typing
 from mcp.server.mcpserver import MCPServer
 
 from . import __version__
-from .tools import (account, calendar, coaching, exercises, memory_tools, offmachine, rests, sessions,
+from .tools import (account, calendar, coaching, exercises, health, memory_tools, offmachine, rests, sessions,
                     workouts)
 from .tools.errors import translate
 
@@ -69,6 +69,14 @@ OFF-MACHINE TRAINING — work done away from the Gym Monster (hotel gyms, free w
   are real training, but not sessions the machine recorded. Never describe them as machine work.
 - delete_off_machine_day only touches our log, never Speediance. Ask the user before calling it.
 
+PERSONAL BESTS — get_session_detail flags each exercise Speediance itself marked as a PB (weight, volume,
+1RM) and summarises them per session. They were true when the session was saved, not necessarily now. Only
+custom-template sessions carry them; empty means no flag, not no PB. Chain-mode sets can inflate the weight
+and volume flags. Say where a PB claim comes from: Speediance's flag, not one we computed.
+
+RECOVERY — Use get_recovery for training status and fatigue when relevant. Missing feeds are unknown.
+Treat these metrics as context, not medical clearance.
+
 UNITS — every weight is already in the account's displayUnit. Never convert.
 """
 
@@ -77,6 +85,7 @@ TOOLS = (
     sessions.get_calendar, sessions.get_session_detail, sessions.get_heart_rate, sessions.get_training_stats,
     coaching.get_athlete_snapshot, coaching.get_strength_profile, coaching.compare_sessions, coaching.suggest_load,
     coaching.get_muscle_balance,
+    health.get_recovery, health.get_readiness_trend, health.get_body_metrics,
     exercises.list_exercises, exercises.get_exercise, exercises.mark_exercise, exercises.list_accessories,
     exercises.get_exercise_history,
     workouts.list_my_workouts, workouts.get_workout, workouts.create_workout, workouts.update_workout,
