@@ -1,6 +1,6 @@
 # speediance-mcp
 
-This fork integrates work from labatt/speediance-mcp PRs #1 (including #8), #2, #4, #5, #9 and #16, and reads per-set modes based on #7. It keeps custom load conversion changes from #7 and #10 out of the write path.
+This fork integrates work from labatt/speediance-mcp PRs #1 (including #8), #2, #4, #5, #9 and #16, and reads per-set modes based on #7. Per-set RM support is adapted from [PR #13](https://github.com/labatt/speediance-mcp/pull/13). It keeps custom load conversion changes from #7 and #10 out of the write path.
 
 Native speediance1RM values, where available, come from session details, exercise history or templates. Stored weights may be placeholders. A calculated load is not a prediction of the next workout. For rest-only edits use update_workout_rests with preview first.
 
@@ -505,3 +505,9 @@ before a release:
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Per-set RM prescriptions
+
+For create_workout or update_workout, use e.g. `{"group_id":385,"rm_preset":"gain_muscle","sets":[{"reps":10,"rm":13,"rest":90}]}`.
+Every set of an RM movement needs an RM at least as high as its rep count. Gain Muscle accepts 8–12 reps and 9–13 RM, Strength 2–8 and 4–9 RM, Stamina 13–20 and 15–20 RM.
+The server can replace fallback weights. Read the resolved weights back with get_workout and check them on the device. Verification checks the prescribed RMs and preset, not the percentage or future recalculation. A preset without per-set RMs does not establish a dynamic load.

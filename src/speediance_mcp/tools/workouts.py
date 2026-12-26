@@ -4,7 +4,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from ..library import accessory_names, summarize_exercise, variant_id
 from ..speediance.client import Rejected
-from ..speediance.writes import build_template, carry_unmodelled, read_template, sets_for_kind, validate_sets, verify
+from ..speediance.writes import (MODE_NAMES, build_template, carry_unmodelled, read_template, rm_preset_for,
+                                sets_for_kind, validate_sets, verify)
 from ._common import resolve_group
 
 MAX_NAME = 60
@@ -53,8 +54,8 @@ def list_my_workouts(app) -> dict:
 
 def get_workout(app, code: str, percent_1rm: float | None = None) -> dict:
     """A template's full prescription: exercises in order, each set's reps (or seconds), weight,
-    Vita level, side, mode and rest. Stored weights may be placeholders. Optional percent_1rm
-    shows a hypothetical load from stored speediance1RM. Never infer the percentage from presetId."""
+    Vita level, side, mode, per-set rm when recorded and rest. Stored weights may be placeholders. Optional percent_1rm
+    reports a hypothetical load from stored speediance1RM. Never infer the percentage from presetId."""
     if percent_1rm is not None and not 0 < percent_1rm <= 100:
         raise ToolError("percent_1rm must be greater than 0 and at most 100.")
     row = _row_by_code(app, code)
@@ -77,7 +78,7 @@ def get_workout(app, code: str, percent_1rm: float | None = None) -> dict:
         for entry, mode in zip(exercise["sets"], modes):
             if mode.strip().isdigit():
                 code_value = int(mode)
-                entry["mode"] = {1: "standard", 2: "chain", 3: "eccentric"}.get(code_value, code_value)
+                entry["mode"] = MODE_NAMES.get(code_value, code_value)
     return {**workout, "displayUnit": app.api.unit}
 
 
@@ -135,11 +136,19 @@ def _resolve_specs(app, exercises) -> list[dict]:
         raw_rest = exercise.get("rest_seconds")
         rest_seconds = 60 if raw_rest is None else _as_int(raw_rest, "rest_seconds", number)
         try:
+            if exercise.get("invalidRM"):
+                raise ValueError("incomplete RM settings")
             sets = validate_sets(item["kind"], exercise.get("sets"), rest_seconds)
+            requested = exercise.get("rm_preset")
+            if requested is None and any("rm" in x for x in sets):
+                requested = exercise.get("presetId")
+            rm_preset = rm_preset_for(sets, requested)
         except ValueError as exc:
             raise ToolError(f"{item['name']}: {exc}.") from None
         spec = {"groupId": item["groupId"], "variantId": vid, "name": item["name"], "kind": item["kind"],
                 "unilateral": item["unilateral"], "sets": sets}
+        if rm_preset:
+            spec["rmPreset"] = rm_preset
         # Preserve the raw per-set modes returned by get_workout, never infer them from a preset.
         if exercise.get("sportMode") not in (None, ""):
             modes = [v.strip() for v in str(exercise["sportMode"]).split(",")]
@@ -165,19 +174,23 @@ def _specs_from_stored(app, detail: dict) -> list[dict]:
         preset_load = not _explicit_preset(exercise.get("presetId"))
         if item["kind"] == "reps" and not preset_load:
             preset_load = any(not s["weight"] for s in exercise["sets"])
-        if preset_load:
+        has_rm = any("rm" in x for x in exercise["sets"])
+        if exercise.get("invalidRM"):
+            raise ToolError("Incomplete RM settings. No changes saved.")
+        if preset_load and not has_rm:
             raise ToolError(f"Can't safely rebuild '{item['name']}' — it was built with a Speediance preset/RM load "
                             "(or has no stored weight), so a name-only update could zero its loads; "
                             "pass the full exercises list instead.")
         sets = sets_for_kind(item["kind"], exercise["sets"])
         try:
             validated = validate_sets(item["kind"], sets)
+            rm_preset = rm_preset_for(validated, exercise["presetId"] if has_rm else None)
         except ValueError as exc:
             raise ToolError(f"Can't safely rebuild '{item['name']}' from its stored form ({exc}) — "
                             "pass the full exercises list instead.") from None
         specs.append({"groupId": item["groupId"], "variantId": exercise["actionLibraryId"], "name": item["name"],
                       "kind": item["kind"], "unilateral": item["unilateral"], "sets": validated,
-                      "sportMode": exercise.get("sportMode"),
+                      "rmPreset": rm_preset, "sportMode": exercise.get("sportMode"),
                       "selectCompletionMethod": exercise.get("selectCompletionMethod")})
     return specs
 
@@ -229,6 +242,9 @@ def create_workout(app, name: str, exercises: list[dict]) -> dict:
     """Create a custom workout template. `exercises` is an ordered list of
     {"name": "..." or "group_id": N, "sets": [...], "rest_seconds": 60}. Sets by movement kind:
     reps -> {"reps": 10, "weight": 50}; timed -> {"seconds": 45}; Vita (level) -> {"seconds": 30, "level": 12}.
+    For RM loads use {"reps": 10, "rm": 13} on every set instead of a fixed weight.
+    Optional exercise rm_preset: gain_muscle, strength or stamina. RM is not a percentage.
+    Check the resolved load before training. Speediance may return minimum loads.
     Optional per set: "side" 1=left / 2=right (unilateral moves alternate automatically), "rest".
     Optional per exercise: "actionLibraryId" pins the exact exercise variant, and "selectCompletionMethod"
     keeps the stored completion setting — pass both back unchanged from get_workout when editing.
